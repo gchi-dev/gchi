@@ -398,7 +398,6 @@ def _utci_values(ds_dict, hum_var='both', hotorcold='hot'):
     TA = _check_and_convert_units(da=ds_dict['tas'], input_var="tas", conv_type="C")
     RH = _check_and_convert_units(da=ds_dict['hurs'], input_var="hurs", conv_type="fraction")
     RH = RH.clip(0.001, 0.999999)
-    ps = _check_and_convert_units(da=ds_dict['ps'], input_var="ps", conv_type="Pa")
 
     if 'sfcWind' in ds_dict:
         va = _check_and_convert_units(da=ds_dict['sfcWind'], input_var="sfcWind", conv_type="m s-1")
@@ -412,6 +411,7 @@ def _utci_values(ds_dict, hum_var='both', hotorcold='hot'):
         else:
             es_hpa = _sat_vapor_pressure_its90(TXN) * RH
     else:
+        ps = _check_and_convert_units(da=ds_dict['ps'], input_var="ps", conv_type="Pa")
         p_hpa = ps * 0.01
         r = ds_dict['huss'] / (1 - ds_dict['huss'])
         es_hpa = r * p_hpa / (0.622 + r)
