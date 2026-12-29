@@ -563,7 +563,7 @@ def add_metric_metadata(result, metric_name, ds_dict, severity_thresholds=None,
             ),
             "severity_thresholds": str(severity_thresholds),
             "severity_threshold_source": threshold_source,
-            "date_created": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "date_created": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
 
         if notes:

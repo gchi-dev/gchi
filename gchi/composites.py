@@ -100,7 +100,7 @@ def composite_average(category_ds, category_weights=None):
     category_weights : dict {category_name: weight}, optional
     """
     category_weights = category_weights or {}
-    stacked = category_ds.to_array(dim="category")
+    stacked = category_ds.to_dataarray(dim="category")
     weights = [category_weights.get(c, 1.0) for c in stacked.category.values]
     weights_da = xr.DataArray(weights, dims="category", coords={"category": stacked.category})
     return stacked.weighted(weights_da).mean("category", skipna=True)
