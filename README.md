@@ -106,6 +106,14 @@ gchi.set_verbose(True)
 - **`calculate_all` never crashes on one bad metric.** Missing inputs are skipped. Errors are caught, logged, and recorded in `results.failed`, and everything
   else keeps running.
 
+## Tests
+
+From the repository root, after creating the conda environment above, run:
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
 
 ## Citation
 
