@@ -1,11 +1,13 @@
 import gchi
-from gchi._core import _is_prepared
+from gchi._core import is_prepared
+
+from constants import SKIP_SPATIAL_PREP_KWARGS
 
 
 def test_prepare_inputs_marks_data_as_prepared(raw_ds_dict):
-    assert not _is_prepared(raw_ds_dict)
-    prepped = gchi.prepare_inputs(raw_ds_dict, regrid=False, mask_land=False)
-    assert _is_prepared(prepped)
+    assert not is_prepared(raw_ds_dict)
+    prepped = gchi.prepare_inputs(raw_ds_dict, **SKIP_SPATIAL_PREP_KWARGS)
+    assert is_prepared(prepped)
 
 
 def test_calling_metric_on_already_prepped_data_does_not_reprep(ds_dict):
@@ -28,8 +30,8 @@ def test_direct_metric_call_on_raw_data_auto_preps(raw_ds_dict, monkeypatch):
 
     def _spy(*args, **kwargs):
         calls.append(1)
-        kwargs.setdefault("regrid", False)
-        kwargs.setdefault("mask_land", False)
+        for key, value in SKIP_SPATIAL_PREP_KWARGS.items():
+            kwargs.setdefault(key, value)
         return original(*args, **kwargs)
 
     monkeypatch.setattr(gchi, "prepare_inputs", _spy)
