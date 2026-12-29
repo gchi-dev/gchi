@@ -32,14 +32,14 @@ _DATA_FILES = {
 }
 
 
-def _get_cache_dir():
+def get_cache_dir():
     """local cache directory - override with the GCHI_DATA_DIR env var"""
     cache_dir = os.environ.get("GCHI_DATA_DIR", os.path.expanduser("~/.local/share/gchi"))
     os.makedirs(cache_dir, exist_ok=True)
     return cache_dir
 
 
-def _md5(path):
+def md5(path):
     h = hashlib.md5()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -60,11 +60,11 @@ def get_default_data_file(name, base_url=None):
         raise ValueError(f"no default data file registered for '{name}' - expected one of {list(_DATA_FILES)}")
 
     filename, checksum = _DATA_FILES[name]
-    cache_dir = _get_cache_dir()
+    cache_dir = get_cache_dir()
     local_path = os.path.join(cache_dir, filename)
 
     if os.path.exists(local_path):
-        if checksum is None or _md5(local_path) == checksum:
+        if checksum is None or md5(local_path) == checksum:
             return local_path
         logger.warning(f"{filename}: cached file failed checksum verification - re-downloading...")
 
@@ -76,7 +76,7 @@ def get_default_data_file(name, base_url=None):
     tmp_path = local_path + ".part"
     try:
         urllib.request.urlretrieve(url, tmp_path)
-        if checksum is not None and _md5(tmp_path) != checksum:
+        if checksum is not None and md5(tmp_path) != checksum:
             os.remove(tmp_path)
             raise RuntimeError(f"downloaded {filename} failed checksum verification")
         os.replace(tmp_path, local_path)
@@ -90,7 +90,7 @@ def get_default_data_file(name, base_url=None):
 
 def clear_data_cache():
     """delete all cached default data files, forcing a fresh download next time"""
-    cache_dir = _get_cache_dir()
+    cache_dir = get_cache_dir()
     for name, (filename, _) in _DATA_FILES.items():
         path = os.path.join(cache_dir, filename)
         if os.path.exists(path):

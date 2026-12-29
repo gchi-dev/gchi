@@ -6,16 +6,16 @@ import numpy as np
 import xarray as xr
 
 from ._core import (
-    _check_and_convert_units, _annual_exceedance_frac, _assign_severity_level, _get_tsteps, _ann_frac, _nan_mask, _add_metric_metadata
+    check_and_convert_units, annual_exceedance_frac, assign_severity_level, get_tsteps, ann_frac, nan_mask, add_metric_metadata
 )
-from .heat import _utci_values
+from .heat import utci_values
 from .thresholds import severity_thresholds as _default_thresholds
 from ._log import logger
 
 
 def utci_cold_values(ds_dict, hum_var='both'):
     """Raw UTCIcold values (°C)."""
-    return _utci_values(ds_dict, hum_var=hum_var, hotorcold='cold')
+    return utci_values(ds_dict, hum_var=hum_var, hotorcold='cold')
 
 
 def UTCIcold(ds_dict, hum_var='both', severity_thresholds=None):
@@ -26,10 +26,10 @@ def UTCIcold(ds_dict, hum_var='both', severity_thresholds=None):
     """
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["UTCIcold"]
-    UTCI = _utci_values(ds_dict, hum_var=hum_var, hotorcold='cold')
-    UTCI_levels = _annual_exceedance_frac(UTCI, severity_thresholds=severity_thresholds, var_name="UTCIcold", exceedance_dir="below")
-    result = _assign_severity_level(UTCI_levels)
-    return _add_metric_metadata(result, "UTCIcold", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
+    UTCI = utci_values(ds_dict, hum_var=hum_var, hotorcold='cold')
+    UTCI_levels = annual_exceedance_frac(UTCI, severity_thresholds=severity_thresholds, var_name="UTCIcold", exceedance_dir="below")
+    result = assign_severity_level(UTCI_levels)
+    return add_metric_metadata(result, "UTCIcold", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
 
 
 def TNXp(ds_dict, base_dict, severity_thresholds=None, temp_max=15):
@@ -40,12 +40,12 @@ def TNXp(ds_dict, base_dict, severity_thresholds=None, temp_max=15):
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["TNXp"]
 
-    TN = _check_and_convert_units(da=ds_dict["tasmin"], input_var="tasmin", conv_type="C")
-    nan_mask = _nan_mask(TN)
+    TN = check_and_convert_units(da=ds_dict["tasmin"], input_var="tasmin", conv_type="C")
+    year_nan_mask = nan_mask(TN)
     # compute steps_per_year from full calendar days before temp_max masking
     # -- if done after, tropical cells with almost no days < 15C get a tiny
     # denominator and their fraction inflates to ~1.0
-    steps_per_year = _get_tsteps(TN)
+    steps_per_year = get_tsteps(TN)
     # mask used to identify cells that are always too warm (never cold enough)
     # these will be set to 0 fraction rather than NaN
     always_warm_mask = (TN < temp_max).resample(time="1YE").sum() == 0
@@ -80,7 +80,7 @@ def TNXp(ds_dict, base_dict, severity_thresholds=None, temp_max=15):
     # level 1 = least extreme cold, level 4 = most extreme cold
     TNXp_val = xr.concat(da_list, dim='level')
     TNXp_val = TNXp_val.assign_coords(level=np.arange(1, n + 1))
-    TNXp_val = _ann_frac(TNXp_val, steps_per_year).rename("TNXp")
+    TNXp_val = ann_frac(TNXp_val, steps_per_year).rename("TNXp")
 
     # level N assigned if exceedance fraction > p/100
     # i.e. more cold days than the p% historically expected
@@ -99,10 +99,10 @@ def TNXp(ds_dict, base_dict, severity_thresholds=None, temp_max=15):
     # cells where it never gets cold enough (always_warm_mask) -> 0, not NaN
     TNXp_val = TNXp_val.where(~always_warm_mask, other=0)
     # cells that are genuinely missing data -> NaN
-    TNXp_val = TNXp_val.where(~nan_mask)
+    TNXp_val = TNXp_val.where(~year_nan_mask)
     TNXp_val.attrs['level_thresholds'] = [
         {"level": int(i + 1), "threshold_value": tasmin_base_percentile_vals[i],
          "unit": "percentile", "source": "base period distribution"}
         for i in range(len(tasmin_base_percentile_keys))
     ]
-    return _add_metric_metadata(TNXp_val, "TNXp", ds_dict, units="fraction of year", notes=f"days below base period tasmin percentile thresholds with tasmax < {temp_max} degC. spatially varying thresholds.")
+    return add_metric_metadata(TNXp_val, "TNXp", ds_dict, units="fraction of year", notes=f"days below base period tasmin percentile thresholds with tasmax < {temp_max} degC. spatially varying thresholds.")

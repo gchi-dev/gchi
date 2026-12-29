@@ -8,14 +8,22 @@ import xarray as xr
 import xesmf as xe
 from ._log import logger
 
+CELSIUS_KELVIN_OFFSET = 273.15
+FAHRENHEIT_FREEZING_POINT = 32
+CELSIUS_FAHRENHEIT_RATIO = 9 / 5
+KNOTS_TO_KMH = 1.852 
+MS_TO_KMH = 3.6
+KNOTS_TO_MS = KNOTS_TO_KMH * 1000 / 3600
+KMH_TO_MS = 1 / MS_TO_KMH
 
-def _drop_all_bounds(da):
+
+def drop_all_bounds(da):
     """drop X_bounds coordinates (can cause merging issues)"""
     drop_bnds = [v for v in da.coords if ('_bounds' in v) or ('_bnds' in v)]
     return da.drop_vars(drop_bnds)
 
 
-def _is_prepared(ds_dict):
+def is_prepared(ds_dict):
     """true if every array in ds_dict already went through prepare_inputs()"""
     return all(
         getattr(da, "attrs", {}).get("gchi_prepared", False)
@@ -25,7 +33,7 @@ def _is_prepared(ds_dict):
 
 def _sanity_check_units(da: xr.DataArray, units_attr: str):
     """check data value range based on units specified"""
-    da = _drop_all_bounds(da)
+    da = drop_all_bounds(da)
     try:
         sample = da.isel(time=0) if "time" in da.dims else da
         minv = float(sample.min(skipna=True))
@@ -79,7 +87,7 @@ def _sanity_check_units(da: xr.DataArray, units_attr: str):
             logger.warning(f"min value {maxv:.3f} negative for aerosol inputs (kg kg-1): check units.")
 
 
-def _check_and_convert_units(da: xr.DataArray, input_var: str, conv_type: str):
+def check_and_convert_units(da: xr.DataArray, input_var: str, conv_type: str):
     """
     Check and convert the units of an xr data array
     The inputs should have a units attribute: "units"
@@ -114,7 +122,9 @@ def _check_and_convert_units(da: xr.DataArray, input_var: str, conv_type: str):
     precip_mm_day = {"mmday-1", "mm/day"}
     wind_m_s = {"ms-1", "m/s", "ms^-1"}
     wind_km_h = {"kmh-1", "km/h", "kmh^-1"}
+    wind_kts = {"kts", "kt", "knot", "knots"}
     salinity_psu = {"psu", "practicalsalinityunits"}
+    salinity_ppt = {"0.001", "1e-3"}
     pm_kg_kg = {"kgkg-1", "kg/kg", "kgkg^-1"}
 
     if u in temp_c:
@@ -139,8 +149,12 @@ def _check_and_convert_units(da: xr.DataArray, input_var: str, conv_type: str):
         units_attr = "m s-1"
     elif u in wind_km_h:
         units_attr = "km h-1"
+    elif u in wind_kts:
+        units_attr = "kts"
     elif u in salinity_psu:
         units_attr = "psu"
+    elif u in salinity_ppt:
+        units_attr = "0.001"
     elif u in pm_kg_kg:
         units_attr = "kg kg-1"
     else:
@@ -209,19 +223,19 @@ def _check_and_convert_units(da: xr.DataArray, input_var: str, conv_type: str):
     # do conversions
     if units_attr == "C":
         if conv_type == "K":
-            da_out = da + 273.15
+            da_out = da + CELSIUS_KELVIN_OFFSET
         elif conv_type == "F":
-            da_out = da * 9 / 5 + 32
+            da_out = da * CELSIUS_FAHRENHEIT_RATIO + FAHRENHEIT_FREEZING_POINT
     elif units_attr == "K":
         if conv_type == "C":
-            da_out = da - 273.15
+            da_out = da - CELSIUS_KELVIN_OFFSET
         elif conv_type == "F":
-            da_out = (da - 273.15) * 9 / 5 + 32
+            da_out = (da - CELSIUS_KELVIN_OFFSET) * CELSIUS_FAHRENHEIT_RATIO + FAHRENHEIT_FREEZING_POINT
     elif units_attr == "F":
         if conv_type == "C":
-            da_out = (da - 32) * 5 / 9
+            da_out = (da - FAHRENHEIT_FREEZING_POINT) / CELSIUS_FAHRENHEIT_RATIO
         elif conv_type == "K":
-            da_out = (da - 32) * 5 / 9 + 273.15
+            da_out = (da - FAHRENHEIT_FREEZING_POINT) / CELSIUS_FAHRENHEIT_RATIO + CELSIUS_KELVIN_OFFSET
 
     if units_attr == "%" and conv_type == "fraction":
         da_out = da / 100
@@ -236,17 +250,17 @@ def _check_and_convert_units(da: xr.DataArray, input_var: str, conv_type: str):
         da_out = da * 100
 
     if units_attr == "kg m-2 s-1" and conv_type == "mm day-1":
-        da_out = da * 86400
+        da_out = da * 24 * 60 * 60
 
     if units_attr == "kts":
         if conv_type == "m s-1":
-            da_out = da * 0.5144444
+            da_out = da * KNOTS_TO_MS
         elif conv_type == "km h-1":
-            da_out = da * 1.852
+            da_out = da * KNOTS_TO_KMH
     elif units_attr == "m s-1" and conv_type == "km h-1":
-        da_out = da * 3.6
+        da_out = da * MS_TO_KMH
     elif units_attr == "km h-1" and conv_type == "m s-1":
-        da_out = da * 0.2777778
+        da_out = da * KMH_TO_MS
 
     if units_attr == "0.001" and conv_type == "psu":
         da_out = da  # 1 part per thousand ~ 1 psu
@@ -258,7 +272,7 @@ def _check_and_convert_units(da: xr.DataArray, input_var: str, conv_type: str):
     return da_out
 
 
-def _get_tsteps(da):
+def get_tsteps(da):
     """count time steps per year — returns resampled annual series to preserve time dim"""
     try:
         steps_per_year = da.resample(time="1YE").count(dim="time")
@@ -269,21 +283,21 @@ def _get_tsteps(da):
     return steps_per_year
 
 
-def _ann_frac(da, steps_per_year):
+def ann_frac(da, steps_per_year):
     """convert annual counts to fraction of year. preserves time dimension"""
     return da / steps_per_year
 
 
-def _nan_mask(da):
+def nan_mask(da):
     """True where ALL timesteps in a year are nan — used to restore nans after resample"""
     return da.isnull().resample(time='1YE').all(dim='time')
 
-def _apply_nan_mask(da_resampled, nan_mask):
-    """restore nans after resampling — nan_mask must be calculated from pre-resample data"""
-    return da_resampled.where(~nan_mask)
+def _apply_nan_mask(da_resampled, year_nan_mask):
+    """restore nans after resampling — year_nan_mask must be calculated from pre-resample data"""
+    return da_resampled.where(~year_nan_mask)
 
 
-def _annual_exceedance_frac(da, severity_thresholds, var_name, exceedance_dir="above"):
+def annual_exceedance_frac(da, severity_thresholds, var_name, exceedance_dir="above"):
     """
     Count annual days exceeding each threshold, return as fraction of year.
     severity_thresholds : list of threshold values (see thresholds.py for defaults)
@@ -292,36 +306,36 @@ def _annual_exceedance_frac(da, severity_thresholds, var_name, exceedance_dir="a
 
     returns da with dims ('time', 'level', etc) and level_values attr
     """
-    if exceedance_dir.lower() == "below":
-        thresholds = np.sort(severity_thresholds)[::-1]
-    else:
-        thresholds = np.sort(severity_thresholds)
+    exceedance_dir = exceedance_dir.lower()
+    if exceedance_dir not in ["above", "below"]:
+        # NOTE: should this throw an error like annual_exceedance_frac_aq?
+        logger.warning(f"exceedance direction '{exceedance_dir}' not recognized. must be 'above' or 'below'")
+        return None
 
-    steps_per_year = _get_tsteps(da)
+    thresholds = np.sort(severity_thresholds)
+    if exceedance_dir == "below":
+        thresholds = thresholds[::-1]
+
+    steps_per_year = get_tsteps(da)
     # calc before any resampling so land/ocean nans are captured
-    nan_mask = _nan_mask(da)
+    year_nan_mask = nan_mask(da)
 
     da_list = []
     for th in thresholds:
-        if exceedance_dir.lower() == "above":
-            da_count = (da > th).resample(time='1YE').sum(dim='time', skipna=True)
-        elif exceedance_dir.lower() == "below":
-            da_count = (da < th).resample(time='1YE').sum(dim='time', skipna=True)
-        else:
-            logger.warning(f"exceedance direction '{exceedance_dir}' not recognized. must be 'above' or 'below'")
-            return None
+        exceedance = da < th if exceedance_dir == "below" else da > th
+        da_count = exceedance.resample(time='1YE').sum(dim='time', skipna=True)
         da_list.append(da_count)
 
     da_exceed = xr.concat(da_list, dim='level')
-    da_exceed = _apply_nan_mask(da_exceed, nan_mask)
+    da_exceed = _apply_nan_mask(da_exceed, year_nan_mask)
     da_exceed = da_exceed.assign_coords(level=np.arange(1, len(thresholds) + 1))
     da_exceed.attrs['level_values'] = thresholds.tolist()
-    da_exceed = _ann_frac(da_exceed, steps_per_year).rename(var_name)
+    da_exceed = ann_frac(da_exceed, steps_per_year).rename(var_name)
 
     return da_exceed
 
 
-def _annual_exceedance_frac_aq(da, severity_thresholds, var_name, exceedance_dir="above"):
+def annual_exceedance_frac_aq(da, severity_thresholds, var_name, exceedance_dir="above"):
     """
     Conditional annual exceedance for air quality: only counts exceedances in years where
     the annual average itself crosses the threshold. Otherwise count = 0
@@ -329,14 +343,17 @@ def _annual_exceedance_frac_aq(da, severity_thresholds, var_name, exceedance_dir
     severity_thresholds : list of threshold values
     var_name : output da name
     """
-    if exceedance_dir.lower() == "below":
-        thresholds = np.sort(severity_thresholds)[::-1]
-    else:
-        thresholds = np.sort(severity_thresholds)
+    exceedance_dir = exceedance_dir.lower()
+    if exceedance_dir not in ["above", "below"]:
+        raise ValueError(f"exceedance direction '{exceedance_dir}' not recognized.")
 
-    steps_per_year = _get_tsteps(da)
+    thresholds = np.sort(severity_thresholds)
+    if exceedance_dir.lower() == "below":
+        thresholds = thresholds[::-1]    
+
+    steps_per_year = get_tsteps(da)
     # calculate before any resampling so land/ocean NaNs are captured
-    all_nan_mask = _nan_mask(da)
+    all_nan_mask = nan_mask(da)
     da_annual_mean = da.resample(time='1YE').mean(dim='time')
 
     da_list = []
@@ -344,12 +361,10 @@ def _annual_exceedance_frac_aq(da, severity_thresholds, var_name, exceedance_dir
         if exceedance_dir.lower() == "above":
             da_count = (da > th).resample(time='1YE').sum(dim='time', skipna=True)
             annual_mean_crosses = da_annual_mean > th
-        elif exceedance_dir.lower() == "below":
+        else:
             da_count = (da < th).resample(time='1YE').sum(dim='time', skipna=True)
             annual_mean_crosses = da_annual_mean < th
-        else:
-            raise ValueError(f"exceedance direction '{exceedance_dir}' not recognized.")
-
+        
         da_count_conditional = xr.where(annual_mean_crosses, da_count, 0)
         da_count_conditional = xr.where(all_nan_mask, np.nan, da_count_conditional)
         da_list.append(da_count_conditional)
@@ -357,12 +372,12 @@ def _annual_exceedance_frac_aq(da, severity_thresholds, var_name, exceedance_dir
     da_exceed = xr.concat(da_list, dim='level')
     da_exceed = da_exceed.assign_coords(level=np.arange(1, len(thresholds) + 1))
     da_exceed.attrs['level_values'] = thresholds.tolist()
-    da_exceed = _ann_frac(da_exceed, steps_per_year).rename(var_name)
+    da_exceed = ann_frac(da_exceed, steps_per_year).rename(var_name)
 
     return da_exceed
 
 
-def _annual_exceedance_frac_fwi(da_fwi, da_zones, fwi_thresholds, var_name='FWI'):
+def annual_exceedance_frac_fwi(da_fwi, da_zones, fwi_thresholds, var_name='FWI'):
     """
     FWI-specific exceedance 
     uses spatially varying thresholds based on environmental zone
@@ -395,18 +410,18 @@ def _annual_exceedance_frac_fwi(da_fwi, da_zones, fwi_thresholds, var_name='FWI'
         da_list.append(da_count)
 
     # calculated before resampling above
-    nan_mask = _nan_mask(da_fwi)
+    year_nan_mask = nan_mask(da_fwi)
     da_exceed = xr.concat(da_list, dim='level').assign_coords(level=[1, 2, 3, 4])
-    da_exceed = _apply_nan_mask(da_exceed, nan_mask)
+    da_exceed = _apply_nan_mask(da_exceed, year_nan_mask)
 
-    steps_per_year = _get_tsteps(da_fwi)
-    da_exceed = _ann_frac(da_exceed, steps_per_year).rename(var_name)
+    steps_per_year = get_tsteps(da_fwi)
+    da_exceed = ann_frac(da_exceed, steps_per_year).rename(var_name)
     da_exceed.attrs['level_values'] = 'spatially varying — see fwi_thresholds'
 
     return da_exceed
 
 
-def _assign_severity_level(da, frac_thresholds=None):
+def assign_severity_level(da, frac_thresholds=None):
     """
     Assign severity level (1–4) per year per grid cell based on highest threshold crossed
 
@@ -441,14 +456,14 @@ def _assign_severity_level(da, frac_thresholds=None):
     return xr.merge([da, severity_level], compat="override")
 
 
-def _tetens_sat_vapor_pressure(T_celsius):
+def tetens_sat_vapor_pressure(T_celsius):
     """saturation vapor pressure (kPa) via Tetens equation — used in AT, HI, Hu, HDW"""
     es_positive = 0.611 * np.exp(17.27 * T_celsius / (T_celsius + 237.3))
     es_negative = 0.611 * np.exp(21.87 * T_celsius / (T_celsius + 265.5))
     return xr.where(T_celsius > 0, es_positive, es_negative)
 
 
-def _regrid_xr(ds_in, regrid_to, method='bilinear', name=None):
+def regrid_xr(ds_in, regrid_to, method='bilinear', name=None):
     """regrid ds_in to the target grid"""
     regridder = xe.Regridder(ds_in, regrid_to, method=method, periodic=True, ignore_degenerate=True)
     ds_out = regridder(ds_in)
@@ -469,7 +484,7 @@ def _regrid_xr(ds_in, regrid_to, method='bilinear', name=None):
     return ds_out
 
 
-def _add_metric_metadata(result, metric_name, ds_dict, severity_thresholds=None,
+def add_metric_metadata(result, metric_name, ds_dict, severity_thresholds=None,
                           units="fraction of year", notes=None, extra=None):
     """
     Add standardised gchi metadata to a metric output Dataset
@@ -578,6 +593,9 @@ def _add_metric_metadata(result, metric_name, ds_dict, severity_thresholds=None,
                 var_attrs["units"] = units
                 var_attrs["long_name"] = f"{metric_name} annual exceedance fraction"
             result[var].attrs = {**var_attrs, **gchi_attrs}
+            if "_severity_level" in var:
+                result[var].attrs["units"] = "severity level (0-4)"
+                result[var].attrs["long_name"] = f"{metric_name} severity level"
 
     except Exception as e:
         logger.warning(f"could not add metadata to {metric_name} output: {e}")
