@@ -10,8 +10,8 @@ import xarray as xr
 import json
 
 from ._core import (
-    _check_and_convert_units, _annual_exceedance_frac, _assign_severity_level,
-    _get_tsteps, _ann_frac, _nan_mask, _add_metric_metadata
+    check_and_convert_units, annual_exceedance_frac, assign_severity_level,
+    get_tsteps, ann_frac, nan_mask, add_metric_metadata
 )
 from .thresholds import severity_thresholds as _default_thresholds
 from ._log import logger
@@ -19,7 +19,7 @@ from ._log import logger
 
 def pr_values(ds_dict):
     """daily precipitation (mm day-1) — shared starting point for all precip metrics"""
-    return _check_and_convert_units(da=ds_dict['pr'], input_var="pr", conv_type="mm day-1")
+    return check_and_convert_units(da=ds_dict['pr'], input_var="pr", conv_type="mm day-1")
 
 
 def PRXmm(ds_dict, severity_thresholds=None):
@@ -30,9 +30,9 @@ def PRXmm(ds_dict, severity_thresholds=None):
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["PRXmm"]
     PR = pr_values(ds_dict)
-    PRXmm_levels = _annual_exceedance_frac(PR, severity_thresholds=severity_thresholds, var_name="PRXmm")
-    result = _assign_severity_level(PRXmm_levels)
-    return _add_metric_metadata(result, "PRXmm", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
+    PRXmm_levels = annual_exceedance_frac(PR, severity_thresholds=severity_thresholds, var_name="PRXmm")
+    result = assign_severity_level(PRXmm_levels)
+    return add_metric_metadata(result, "PRXmm", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
 
 
 def PR1day(ds_dict, base_dict, percentile_thresholds=None):
@@ -53,9 +53,9 @@ def PR1day(ds_dict, base_dict, percentile_thresholds=None):
     if percentile_thresholds is None:
         percentile_thresholds = _default_thresholds["PR1day"]
     PR = pr_values(ds_dict).chunk({"lat": -1, "lon": -1})
-    nanmask = _nan_mask(PR)
+    nanmask = nan_mask(PR)
     # get calendar steps before wet day masking .needed for correct denominator
-    steps_per_year = _get_tsteps(PR)
+    steps_per_year = get_tsteps(PR)
     PR = PR.where(PR > 1)  # wet day condition
 
     # sort descending (99.5th first) .level 1 = most extreme (99.5th pct)
@@ -127,7 +127,7 @@ def PR1day(ds_dict, base_dict, percentile_thresholds=None):
     PR1day_val = xr.merge([PR1day_val, severity_level], compat="override")
     PR1day_val = PR1day_val.sortby("level")  # sort ascending so level 1=90th, level 4=99.5th
     PR1day_val = PR1day_val.where(~nanmask)
-    PR1day_val = _add_metric_metadata(PR1day_val, "PR1day", ds_dict, severity_thresholds=percentile_thresholds, units="fraction of year", notes="percentile thresholds from base period all-day distribution. level N: exceedance > (100-p)/100 of year.")
+    PR1day_val = add_metric_metadata(PR1day_val, "PR1day", ds_dict, severity_thresholds=percentile_thresholds, units="fraction of year", notes="percentile thresholds from base period all-day distribution. level N: exceedance > (100-p)/100 of year.")
     # PR1day_val.attrs['level_thresholds'] = [
     #     {"level": n - i, "percentile": pr_base_percentile_vals[i],
     #      "exceedance_frac_threshold": (100 - pr_base_percentile_vals[i]) / 100,
@@ -159,8 +159,8 @@ def PR5day(ds_dict, base_dict, percentile_thresholds=None):
     if percentile_thresholds is None:
         percentile_thresholds = _default_thresholds["PR5day"]
     PR = pr_values(ds_dict).chunk({'lat': -1, 'lon': -1})
-    steps_per_year = _get_tsteps(PR)
-    nanmask = _nan_mask(PR)
+    steps_per_year = get_tsteps(PR)
+    nanmask = nan_mask(PR)
 
     # sort descending (99.5th first) .level 1 = most extreme
     pr5day_base_percentile_keys = sorted(
@@ -234,7 +234,7 @@ def PR5day(ds_dict, base_dict, percentile_thresholds=None):
     PR5day_val = xr.merge([PR5day_val, severity_level], compat="override")
     PR5day_val = PR5day_val.sortby("level")  # sort ascending so level 1=90th, level 4=99.5th
     PR5day_val = PR5day_val.where(~nanmask)
-    PR5day_val = _add_metric_metadata(PR5day_val, "PR5day", ds_dict, severity_thresholds=percentile_thresholds, units="fraction of year", notes="percentile thresholds from base period 5-day rolling sums (wet windows > 5mm). level N: exceedance > (100-p)/100 of year.")
+    PR5day_val = add_metric_metadata(PR5day_val, "PR5day", ds_dict, severity_thresholds=percentile_thresholds, units="fraction of year", notes="percentile thresholds from base period 5-day rolling sums (wet windows > 5mm). level N: exceedance > (100-p)/100 of year.")
     # PR5day_val.attrs['level_thresholds'] = [
     #     {"level": n - i, "percentile": pr5day_base_percentile_vals[i],
     #      "exceedance_frac_threshold": (100 - pr5day_base_percentile_vals[i]) / 100,
