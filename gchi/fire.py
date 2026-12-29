@@ -10,8 +10,8 @@ import numpy as np
 import xarray as xr
 
 from ._core import (
-    _check_and_convert_units, _annual_exceedance_frac, _annual_exceedance_frac_fwi,
-    _assign_severity_level, _tetens_sat_vapor_pressure, _add_metric_metadata,
+    check_and_convert_units, annual_exceedance_frac, annual_exceedance_frac_fwi,
+    assign_severity_level, tetens_sat_vapor_pressure, add_metric_metadata,
 )
 from .thresholds import severity_thresholds as _default_thresholds, fwi_thresholds
 from ._log import logger
@@ -19,8 +19,8 @@ from ._log import logger
 
 def _fmi_values(ds_dict):
     """fuel moisture index (Sharples et al. 2009)"""
-    T = _check_and_convert_units(da=ds_dict["tas"], input_var="tas", conv_type="C")
-    RH = _check_and_convert_units(da=ds_dict["hurs"], input_var="hurs", conv_type="%")
+    T = check_and_convert_units(da=ds_dict["tas"], input_var="tas", conv_type="C")
+    RH = check_and_convert_units(da=ds_dict["hurs"], input_var="hurs", conv_type="%")
     RH = RH.clip(0.1, 99.9999)
     return 10 - 0.25 * (T - RH)
 
@@ -37,7 +37,7 @@ def fi_values(ds_dict, fire_mask_file=None):
         logger.warning("no FWI mask file provided — proceeding without infrequent burning mask")
         fwi_mask = False  # no masking
 
-    U = _check_and_convert_units(da=ds_dict["sfcWind"], input_var="sfcWind", conv_type="km h-1")
+    U = check_and_convert_units(da=ds_dict["sfcWind"], input_var="sfcWind", conv_type="km h-1")
     FMI = _fmi_values(ds_dict)
     return ((U.where(U > 1, 1)) / FMI).where(~fwi_mask)
 
@@ -65,9 +65,9 @@ def FI(ds_dict, severity_thresholds=None, fire_mask_file="default"):
     fire_mask = _load_fire_mask(fire_mask_file)
     if fire_mask is not None:
         FI_val = FI_val.where(~fire_mask)
-    FI_levels = _annual_exceedance_frac(FI_val, severity_thresholds=severity_thresholds, var_name="FI")
-    result = _assign_severity_level(FI_levels)
-    return _add_metric_metadata(result, "FI", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"Sharples et al. 2009 fire danger index. fire_mask_file={fire_mask_file}")
+    FI_levels = annual_exceedance_frac(FI_val, severity_thresholds=severity_thresholds, var_name="FI")
+    result = assign_severity_level(FI_levels)
+    return add_metric_metadata(result, "FI", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"Sharples et al. 2009 fire danger index. fire_mask_file={fire_mask_file}")
 
 
 def hdw_values(ds_dict, fire_mask_file=None):
@@ -81,12 +81,12 @@ def hdw_values(ds_dict, fire_mask_file=None):
         logger.warning("no FWI mask file provided — proceeding without infrequent burning mask")
         fwi_mask = False  # no masking
 
-    T = _check_and_convert_units(da=ds_dict["tas"], input_var="tas", conv_type="C")
-    RH = _check_and_convert_units(da=ds_dict["hurs"], input_var="hurs", conv_type="fraction")
+    T = check_and_convert_units(da=ds_dict["tas"], input_var="tas", conv_type="C")
+    RH = check_and_convert_units(da=ds_dict["hurs"], input_var="hurs", conv_type="fraction")
     RH = RH.clip(0.001, 0.999999)
-    U = _check_and_convert_units(da=ds_dict["sfcWind"], input_var="sfcWind", conv_type="m s-1")
+    U = check_and_convert_units(da=ds_dict["sfcWind"], input_var="sfcWind", conv_type="m s-1")
 
-    es = _tetens_sat_vapor_pressure(T)
+    es = tetens_sat_vapor_pressure(T)
     VPD = (1 - RH) * es
     return (U * VPD).where(~fwi_mask)
 
@@ -106,9 +106,9 @@ def HDW(ds_dict, severity_thresholds=None, fire_mask_file="default"):
     fire_mask = _load_fire_mask(fire_mask_file)
     if fire_mask is not None:
         HDW_val = HDW_val.where(~fire_mask)
-    HDW_levels = _annual_exceedance_frac(HDW_val, severity_thresholds=severity_thresholds, var_name="HDW")
-    result = _assign_severity_level(HDW_levels)
-    return _add_metric_metadata(result, "HDW", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"Srock et al. 2018 hot-dry-windy index. fire_mask_file={fire_mask_file}")
+    HDW_levels = annual_exceedance_frac(HDW_val, severity_thresholds=severity_thresholds, var_name="HDW")
+    result = assign_severity_level(HDW_levels)
+    return add_metric_metadata(result, "HDW", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"Srock et al. 2018 hot-dry-windy index. fire_mask_file={fire_mask_file}")
 
 # Canadian FWI
 # Based on Quilcaille et al., 2023 (https://doi.org/10.5194/essd-15-2153-2023)
@@ -262,16 +262,16 @@ def fwi_values(ds_dict, use_hursmin=True, init_values=None, fwi_mask_file=None, 
         logger.info(f"processing year {year}...")
         year_dict = {k: v.sel(time=str(year)).load() for k, v in ds_dict.items() if hasattr(v, 'sel')}
 
-        TX = _check_and_convert_units(da=year_dict["tasmax"], input_var="tasmax", conv_type="C").where(~fwi_mask)
-        precip = _check_and_convert_units(da=year_dict["pr"], input_var="pr", conv_type="mm day-1").where(~fwi_mask)
-        wind = _check_and_convert_units(da=year_dict["sfcWind"], input_var="sfcWind", conv_type="km h-1").where(~fwi_mask)
+        TX = check_and_convert_units(da=year_dict["tasmax"], input_var="tasmax", conv_type="C").where(~fwi_mask)
+        precip = check_and_convert_units(da=year_dict["pr"], input_var="pr", conv_type="mm day-1").where(~fwi_mask)
+        wind = check_and_convert_units(da=year_dict["sfcWind"], input_var="sfcWind", conv_type="km h-1").where(~fwi_mask)
 
         if use_hursmin and 'hursmin' in year_dict:
             logger.info("using hursmin")
-            rh = _check_and_convert_units(da=year_dict['hursmin'], input_var="hursmin", conv_type="%").where(~fwi_mask)
+            rh = check_and_convert_units(da=year_dict['hursmin'], input_var="hursmin", conv_type="%").where(~fwi_mask)
         else:
             logger.info("using hurs")
-            rh = _check_and_convert_units(da=year_dict['hurs'], input_var="hurs", conv_type="%").where(~fwi_mask)
+            rh = check_and_convert_units(da=year_dict['hurs'], input_var="hurs", conv_type="%").where(~fwi_mask)
         rh = rh.clip(0, 100)
 
         lat = TX.lat
@@ -363,6 +363,6 @@ def FWI(ds_dict, use_hursmin=True, init_values=None,
 
     environmental_zones = xr.open_dataset(environmental_zone_file).environmental_zone
 
-    FWI_levels = _annual_exceedance_frac_fwi(fwi, environmental_zones, fwi_thresholds)
-    result = _assign_severity_level(FWI_levels)
-    return _add_metric_metadata(result, "FWI", ds_dict, units="fraction of year", notes="Canadian FWI. spatially varying thresholds from Kudlackova et al. 2025 environmental zones.")
+    FWI_levels = annual_exceedance_frac_fwi(fwi, environmental_zones, fwi_thresholds)
+    result = assign_severity_level(FWI_levels)
+    return add_metric_metadata(result, "FWI", ds_dict, units="fraction of year", notes="Canadian FWI. spatially varying thresholds from Kudlackova et al. 2025 environmental zones.")

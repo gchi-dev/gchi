@@ -3,10 +3,9 @@ input preparation and base period percentile calculation
 """
 
 import xarray as xr
-from ._core import _check_and_convert_units, _drop_all_bounds, _regrid_xr
+from ._core import check_and_convert_units, drop_all_bounds, regrid_xr
 from ._log import logger, set_verbose
-
-SOFTWARE_VERSION = "0.0.0"
+from ._version import __version__ as SOFTWARE_VERSION
 
 _DEFAULT_BASE_YEARS = (1980, 2014)
 
@@ -178,7 +177,7 @@ def prepare_inputs(ds_dict, spatial_chunk="auto",
                 logger.info(f"{key}: already on target grid . skipping regrid")
             else:
                 logger.info(f"{key}: regridding...")
-                da = _regrid_xr(da, target_grid, method=regrid_method, name=key)
+                da = regrid_xr(da, target_grid, method=regrid_method, name=key)
         elif not regrid:
             pass  # user explicitly disabled regrid
 
@@ -211,7 +210,7 @@ def prepare_inputs(ds_dict, spatial_chunk="auto",
 
         # chunk + drop bounds
         chunk_dict = {dim: -1 if dim == "time" else spatial_chunk for dim in da.dims}
-        da = _drop_all_bounds(da.chunk(chunk_dict))
+        da = drop_all_bounds(da.chunk(chunk_dict))
         #print(f"  {key}: chunks {chunk_dict}")
 
         # mark as prepped so calculate_all / individual metric calls know not to redo this
@@ -324,7 +323,7 @@ def calculate_base_period_percentiles(
     if tas is not None:
         logger.info("calculating tas base period percentiles...")
         tas_base, actual_start, actual_end = _slice_to_base(
-            _check_and_convert_units(da=tas, input_var="tas", conv_type="C"), "tas"
+            check_and_convert_units(da=tas, input_var="tas", conv_type="C"), "tas"
         )
         tas_base = tas_base.chunk({"time": -1})
         base_dict["tas"] = tas_base  # stored for HWF annual mean comparison
@@ -343,7 +342,7 @@ def calculate_base_period_percentiles(
     if tasmax is not None:
         logger.info("converting tasmax to degC for base period storage...")
         tasmax_base, *_ = _slice_to_base(
-            _check_and_convert_units(da=tasmax, input_var="tasmax", conv_type="C"), "tasmax"
+            check_and_convert_units(da=tasmax, input_var="tasmax", conv_type="C"), "tasmax"
         )
         base_dict["tasmax"] = tasmax_base
 
@@ -351,7 +350,7 @@ def calculate_base_period_percentiles(
     if tasmin is not None:
         logger.info("calculating tasmin base period percentiles...")
         tasmin_base, actual_start, actual_end = _slice_to_base(
-            _check_and_convert_units(da=tasmin, input_var="tasmin", conv_type="C"), "tasmin"
+            check_and_convert_units(da=tasmin, input_var="tasmin", conv_type="C"), "tasmin"
         )
         tasmin_base = tasmin_base.chunk({"time": -1})
 
@@ -369,7 +368,7 @@ def calculate_base_period_percentiles(
     if pr is not None:
         logger.info("calculating pr base period percentiles...")
         pr_base, actual_start, actual_end = _slice_to_base(
-            _check_and_convert_units(da=pr, input_var="pr", conv_type="mm day-1"), "pr"
+            check_and_convert_units(da=pr, input_var="pr", conv_type="mm day-1"), "pr"
         )
         pr_base = pr_base.chunk({"time": -1})
         base_dict["pr"] = pr_base  # stored for SPI/SPEI

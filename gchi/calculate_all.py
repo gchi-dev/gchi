@@ -30,7 +30,7 @@ from .aq import O3, PM2pt5
 from .drought import DSD, SPI, SMSXp
 from .disease import VSmalaria, VSzika, VSdengueAeg, VSdengueAlb, VbrS
 from .weather import PRXmm, PR1day, PR5day
-from ._core import _is_prepared
+from ._core import is_prepared
 from ._log import logger, set_verbose
 
 
@@ -188,7 +188,7 @@ def calculate_all(
     # run prepare_inputs automatically, unless ds_dict has already been through it
     # (e.g. user called prepare_inputs themselves beforehand) -- never prep twice
     from .inputs import prepare_inputs
-    if not _is_prepared(ds_dict):
+    if not is_prepared(ds_dict):
         logger.info("running prepare_inputs before calculate_all...")
         ds_dict = prepare_inputs(ds_dict, spatial_chunk=spatial_chunk,
                                  model_grid_file=model_grid_file,
@@ -204,7 +204,7 @@ def calculate_all(
     # run calculate_base_period_percentiles on it to get the percentile thresholds needed
     # by HWF, TNXp, PR1day, PR5day. SPI uses the raw pr directly from base_dict.
     if base_dict is not None:
-        if not _is_prepared(base_dict):
+        if not is_prepared(base_dict):
             logger.info("running prepare_inputs on base_dict...")
             base_dict = prepare_inputs(base_dict,
                         model_grid_file=model_grid_file,

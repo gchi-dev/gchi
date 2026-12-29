@@ -14,8 +14,8 @@ users can always override with a custom severity_thresholds list
 import xarray as xr
 
 from ._core import (
-    _check_and_convert_units, _annual_exceedance_frac, _annual_exceedance_frac_aq,
-    _assign_severity_level, _get_tsteps, _add_metric_metadata,
+    check_and_convert_units, annual_exceedance_frac, annual_exceedance_frac_aq,
+    assign_severity_level, get_tsteps, add_metric_metadata,
 )
 from .thresholds import severity_thresholds as _default_thresholds
 from ._log import logger
@@ -26,7 +26,7 @@ def _detect_daily(da):
     hacky way to see if inputs daily or not. 
     for now, > 15 time steps per year is guessed as daily data 
     """
-    steps_per_year = _get_tsteps(da)
+    steps_per_year = get_tsteps(da)
     try:
         return bool(steps_per_year.mean() > 15)
     except Exception:
@@ -59,9 +59,9 @@ def o3_values(ds_dict):
         return None
 
     if convert_o3:
-        T = _check_and_convert_units(da=ds_dict["tas"], input_var="tas", conv_type="K")
-        ps = _check_and_convert_units(da=ds_dict["ps"], input_var="ps", conv_type="Pa")
-        huss = _check_and_convert_units(da=ds_dict["huss"], input_var="huss", conv_type="fraction")
+        T = check_and_convert_units(da=ds_dict["tas"], input_var="tas", conv_type="K")
+        ps = check_and_convert_units(da=ds_dict["ps"], input_var="ps", conv_type="Pa")
+        huss = check_and_convert_units(da=ds_dict["huss"], input_var="huss", conv_type="fraction")
         
         # detect resolution before collapsing
         is_daily = _detect_daily(O3)
@@ -145,9 +145,9 @@ def O3(ds_dict, severity_thresholds=None, mda8_scale_file="default", mda8_scale_
 
     # conditional exceedance -- only counts months in years where annual mean
     # also exceeds the threshold, avoids noise from borderline years
-    O3_levels = _annual_exceedance_frac_aq(O3_val, severity_thresholds=severity_thresholds, var_name="O3")
-    result = _assign_severity_level(O3_levels)
-    return _add_metric_metadata(result, "O3", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"input resolution: {'daily' if is_daily else 'monthly'}. resampled to monthly. mda8_scale_file={mda8_scale_file}.")
+    O3_levels = annual_exceedance_frac_aq(O3_val, severity_thresholds=severity_thresholds, var_name="O3")
+    result = assign_severity_level(O3_levels)
+    return add_metric_metadata(result, "O3", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"input resolution: {'daily' if is_daily else 'monthly'}. resampled to monthly. mda8_scale_file={mda8_scale_file}.")
 
 
 def pm25_values(ds_dict):
@@ -169,14 +169,14 @@ def pm25_values(ds_dict):
         return BC + OA + SO4 + (0.25 * SS) + (0.1 * DU)
 
     # convert from kg kg-1 and compute air density
-    BC = _check_and_convert_units(da=BC, input_var="mmrbc", conv_type="kg kg-1")
-    OA = _check_and_convert_units(da=OA, input_var="mmroa", conv_type="kg kg-1")
-    SO4 = _check_and_convert_units(da=SO4, input_var="mmrso4", conv_type="kg kg-1")
-    SS = _check_and_convert_units(da=SS, input_var="mmrss", conv_type="kg kg-1")
-    DU = _check_and_convert_units(da=DU, input_var="mmrdust", conv_type="kg kg-1")
+    BC = check_and_convert_units(da=BC, input_var="mmrbc", conv_type="kg kg-1")
+    OA = check_and_convert_units(da=OA, input_var="mmroa", conv_type="kg kg-1")
+    SO4 = check_and_convert_units(da=SO4, input_var="mmrso4", conv_type="kg kg-1")
+    SS = check_and_convert_units(da=SS, input_var="mmrss", conv_type="kg kg-1")
+    DU = check_and_convert_units(da=DU, input_var="mmrdust", conv_type="kg kg-1")
 
-    T = _check_and_convert_units(da=ds_dict["tas"], input_var="tas", conv_type="K")
-    ps = _check_and_convert_units(da=ds_dict["ps"], input_var="ps", conv_type="Pa")
+    T = check_and_convert_units(da=ds_dict["tas"], input_var="tas", conv_type="K")
+    ps = check_and_convert_units(da=ds_dict["ps"], input_var="ps", conv_type="Pa")
 
     # detect resolution before collapsing
     is_daily = _detect_daily(BC)
@@ -220,6 +220,6 @@ def PM2pt5(ds_dict, severity_thresholds=None):
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["PM2pt5day"] if is_daily else _default_thresholds["PM2pt5mon"]
 
-    pm2pt5_levels = _annual_exceedance_frac_aq(pm2pt5, severity_thresholds=severity_thresholds, var_name="PM2pt5")
-    result = _assign_severity_level(pm2pt5_levels)
-    return _add_metric_metadata(result, "PM2pt5", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"input resolution: {'daily' if is_daily else 'monthly'}. resampled to monthly. BC+OA+SO4+0.25*SS+0.1*DU.")
+    pm2pt5_levels = annual_exceedance_frac_aq(pm2pt5, severity_thresholds=severity_thresholds, var_name="PM2pt5")
+    result = assign_severity_level(pm2pt5_levels)
+    return add_metric_metadata(result, "PM2pt5", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"input resolution: {'daily' if is_daily else 'monthly'}. resampled to monthly. BC+OA+SO4+0.25*SS+0.1*DU.")

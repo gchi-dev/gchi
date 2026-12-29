@@ -79,7 +79,8 @@ from .calculate_all import calculate_all, GCHIResults
 
 from .composites import category_averages, composite_average, DEFAULT_CATEGORIES
 
-from ._core import _is_prepared
+from ._core import is_prepared
+from ._version import __version__
 
 # ---------------------------------------------------------------------------
 # auto-prep on direct metric calls
@@ -98,7 +99,7 @@ from ._core import _is_prepared
 
 def _auto_prep_wrapper(fn):
     def wrapped(ds_dict, *args, **kwargs):
-        if not _is_prepared(ds_dict):
+        if not is_prepared(ds_dict):
             logger.info(f"{fn.__name__}: input not prepped -- running prepare_inputs() with default settings...")
             ds_dict = prepare_inputs(ds_dict)
         return fn(ds_dict, *args, **kwargs)
@@ -135,7 +136,7 @@ del _name
 def _auto_prep_wrapper_base(fn):
     def wrapped(*args, **kwargs):
         raw_vars = {k: v for k, v in kwargs.items() if hasattr(v, "attrs")}
-        if raw_vars and not _is_prepared(raw_vars):
+        if raw_vars and not is_prepared(raw_vars):
             logger.info(f"{fn.__name__}: base period inputs not prepped -- running prepare_inputs() with default settings...")
             prepped = prepare_inputs(raw_vars)
             kwargs.update(prepped)
@@ -144,17 +145,19 @@ def _auto_prep_wrapper_base(fn):
 
 calculate_base_period_percentiles = _auto_prep_wrapper_base(calculate_base_period_percentiles)
 
-__version__ = "0.0.0"
-
 __all__ = [
+    # ------------------------------------------------------------
     # inputs
+    # ------------------------------------------------------------
     "prepare_inputs",
     "calculate_base_period_percentiles",
     "show_expected_ds_format",
     "help",
     "severity_thresholds",
     "fwi_thresholds",
+    # ------------------------------------------------------------
     # heat
+    # ------------------------------------------------------------
     "AT", "at_values",
     "HI", "hi_values",
     "Hu", "hu_values",
@@ -164,32 +167,46 @@ __all__ = [
     "HWF",
     "TXC", "txc_values",
     "TR", "tr_values",
+    # ------------------------------------------------------------
     # cold
+    # ------------------------------------------------------------
     "UTCIcold", "utci_cold_values",
     "TNXp",
+    # ------------------------------------------------------------
     # fire
+    # ------------------------------------------------------------
     "FI", "fi_values",
     "HDW", "hdw_values",
     "FWI", "fwi_values",
+    # ------------------------------------------------------------
     # aq
+    # ------------------------------------------------------------
     "O3", "o3_values",
     "PM2pt5", "pm25_values",
+    # ------------------------------------------------------------
     # drought
+    # ------------------------------------------------------------
     "DSD", "dsd_values",
     "SPI",
     "SMSXp",
+    # ------------------------------------------------------------
     # disease
+    # ------------------------------------------------------------
     "VSmalaria",
     "VSzika",
     "VSdengueAeg",
     "VSdengueAlb",
     "VbrS",
+    # ------------------------------------------------------------
     # weather
+    # ------------------------------------------------------------
     "PRXmm",
     "PR1day",
     "PR5day",
     "pr_values",
+    # ------------------------------------------------------------
     # all
+    # ------------------------------------------------------------
     "calculate_all",
     "GCHIResults",
     "set_verbose",

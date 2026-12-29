@@ -10,8 +10,8 @@ import xarray as xr
 from scipy import stats
 
 from ._core import (
-    _check_and_convert_units, _annual_exceedance_frac, _assign_severity_level,
-    _get_tsteps, _ann_frac, _nan_mask, _add_metric_metadata,
+    check_and_convert_units, annual_exceedance_frac, assign_severity_level,
+    get_tsteps, ann_frac, nan_mask, add_metric_metadata,
 )
 from .thresholds import severity_thresholds as _default_thresholds
 from ._log import logger
@@ -30,7 +30,7 @@ def dsd_values(ds_dict):
     Daily precipitation (mm day-1) — for DSD calculation
     Exposed so users can inspect the raw precip field if needed
     """
-    return _check_and_convert_units(da=ds_dict['pr'], input_var="pr", conv_type="mm day-1")
+    return check_and_convert_units(da=ds_dict['pr'], input_var="pr", conv_type="mm day-1")
 
 
 def DSD(ds_dict, severity_thresholds=None, min_threshold=10):
@@ -44,7 +44,7 @@ def DSD(ds_dict, severity_thresholds=None, min_threshold=10):
         severity_thresholds = _default_thresholds["DSD"]
 
     PR = dsd_values(ds_dict)
-    steps_per_year = _get_tsteps(PR)
+    steps_per_year = get_tsteps(PR)
 
     dry_mask = PR < 1
 
@@ -56,10 +56,10 @@ def DSD(ds_dict, severity_thresholds=None, min_threshold=10):
         mask_expanded |= window_all_dry.shift(time=shift, fill_value=False)
 
     DSD_val = PR.where(mask_expanded).resample(time="1YE").count()
-    DSD_val = DSD_val.where(~_nan_mask(PR))
-    DSD_val = _ann_frac(DSD_val, steps_per_year).rename("DSD")
-    result = _assign_severity_level(DSD_val, frac_thresholds=severity_thresholds)
-    return _add_metric_metadata(result, "DSD", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"dry spell days: dry spell >= {min_threshold} days with pr < 1 mm/day.")
+    DSD_val = DSD_val.where(~nan_mask(PR))
+    DSD_val = ann_frac(DSD_val, steps_per_year).rename("DSD")
+    result = assign_severity_level(DSD_val, frac_thresholds=severity_thresholds)
+    return add_metric_metadata(result, "DSD", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"dry spell days: dry spell >= {min_threshold} days with pr < 1 mm/day.")
 
 
 def SPI(ds_dict, base_dict, timescale=6, severity_thresholds=None):
@@ -73,10 +73,10 @@ def SPI(ds_dict, base_dict, timescale=6, severity_thresholds=None):
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["SPI"]
  
-    base_pr = _check_and_convert_units(da=_extract_da(base_dict['pr'], 'pr'), input_var="pr", conv_type="mm day-1")
+    base_pr = check_and_convert_units(da=_extract_da(base_dict['pr'], 'pr'), input_var="pr", conv_type="mm day-1")
     base_acc = base_pr.resample(time="1ME").sum().chunk({"time": -1}).rolling(time=timescale, min_periods=timescale).sum().dropna('time')
  
-    study_pr = _check_and_convert_units(da=ds_dict['pr'], input_var="pr", conv_type="mm day-1")
+    study_pr = check_and_convert_units(da=ds_dict['pr'], input_var="pr", conv_type="mm day-1")
     study_acc = study_pr.resample(time="1ME").sum().chunk({"time": -1}).rolling(time=timescale, min_periods=timescale).sum().dropna('time')
  
     base_months  = xr.ones_like(base_acc)  * xr.DataArray(base_acc.time.dt.month.values,  dims="time")
@@ -116,10 +116,10 @@ def SPI(ds_dict, base_dict, timescale=6, severity_thresholds=None):
         dask_gufunc_kwargs={"output_sizes": {"time": len(study_acc.time)}},
     )
     SPI_val = SPI_val.assign_coords(time=study_acc.time)
-    SPI_levels = _annual_exceedance_frac(SPI_val, severity_thresholds=severity_thresholds, var_name="SPI", exceedance_dir="below")
-    SPI_levels = SPI_levels.where(~_nan_mask(study_pr))
-    result = _assign_severity_level(SPI_levels)
-    return _add_metric_metadata(result, "SPI", ds_dict, severity_thresholds=severity_thresholds, units="standardised index (dimensionless)", notes=f"gamma distribution fitted per calendar month to base period pr. timescale={timescale} months.")
+    SPI_levels = annual_exceedance_frac(SPI_val, severity_thresholds=severity_thresholds, var_name="SPI", exceedance_dir="below")
+    SPI_levels = SPI_levels.where(~nan_mask(study_pr))
+    result = assign_severity_level(SPI_levels)
+    return add_metric_metadata(result, "SPI", ds_dict, severity_thresholds=severity_thresholds, units="standardised index (dimensionless)", notes=f"gamma distribution fitted per calendar month to base period pr. timescale={timescale} months.")
  
 def SMSXp(ds_dict, base_dict, severity_thresholds=None):
     """
@@ -131,8 +131,8 @@ def SMSXp(ds_dict, base_dict, severity_thresholds=None):
         severity_thresholds = _default_thresholds["SMSXp"]
 
     SM = ds_dict["mrsos"]
-    nan_mask = _nan_mask(SM)
-    steps_per_year = _get_tsteps(SM)
+    year_nan_mask = nan_mask(SM)
+    steps_per_year = get_tsteps(SM)
 
     mrsos_base_percentile_vals = [
         float(k.split("_")[1].replace("pt", ".").replace("p", ""))
@@ -160,7 +160,7 @@ def SMSXp(ds_dict, base_dict, severity_thresholds=None):
 
     SMSXp_val = xr.concat(da_list, dim='level')
     SMSXp_val = SMSXp_val.assign_coords(level=np.arange(1, n + 1))
-    SMSXp_val = _ann_frac(SMSXp_val, steps_per_year).rename("SMSXp")
+    SMSXp_val = ann_frac(SMSXp_val, steps_per_year).rename("SMSXp")
 
     severity_level = xr.zeros_like(SMSXp_val.isel(level=0).drop_vars("level"), dtype=int)
     for i, p in enumerate(mrsos_base_percentile_vals):
@@ -172,11 +172,11 @@ def SMSXp(ds_dict, base_dict, severity_thresholds=None):
     severity_level = severity_level.where(SMSXp_val.notnull().any("level"))
     severity_level.name = "SMSXp_severity_level"
     SMSXp_val = xr.merge([SMSXp_val, severity_level], compat="override")
-    SMSXp_val = SMSXp_val.where(~nan_mask)
+    SMSXp_val = SMSXp_val.where(~year_nan_mask)
     SMSXp_val.attrs['level_thresholds'] = [
         {"level": int(i + 1), "threshold_value": mrsos_base_percentile_vals[i],
          "unit": "percentile", "source": "base period distribution"}
         for i in range(len(mrsos_base_percentile_keys))
     ]
-    return _add_metric_metadata(SMSXp_val, "SMSXp", ds_dict, units="fraction of year",
+    return add_metric_metadata(SMSXp_val, "SMSXp", ds_dict, units="fraction of year",
                                  notes="days below base period mrsos percentile thresholds. spatially varying thresholds. no unit conversion applied.")
