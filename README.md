@@ -8,13 +8,20 @@ Note. The GCHI methodology and CMIP6 analysis paper is currently under submissio
 
 ## Install
 
+`xesmf` and `esmpy` need to be installed with conda:
+
 ```bash
 conda create -n gchi -c conda-forge xesmf esmpy
 conda activate gchi
 pip install gchi
 ```
 
-xesmf and dependencies need to be installed with conda
+For development from a clone of this repository, create the conda environment from `environment.yml`. That installs `xesmf`/`esmpy` and then installs this package in editable mode with the test dependencies:
+
+```bash
+conda env create -f environment.yml
+conda activate gchi
+```
 
 ## Quick start
 to see input structure run the `gchi.show_expected_ds_format()`  
@@ -108,10 +115,9 @@ gchi.set_verbose(True)
 
 ## Tests
 
-From the repository root, after creating the conda environment above, run:
+From the repository root, after creating and activating the development environment from `environment.yml`, run:
 
 ```bash
-pip install -e ".[dev]"
 pytest
 ```
 
