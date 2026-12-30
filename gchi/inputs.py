@@ -237,7 +237,6 @@ def calculate_base_period_percentiles(
     tasmin_percentiles=_DEFAULT_PERCENTILES["tasmin"],
     pr5day_percentiles=_DEFAULT_PERCENTILES["pr5day"],
     mrsos_percentiles=_DEFAULT_PERCENTILES["mrsos"],
-    wet_day_threshold=1.0,
 ):
     """
     Calculate climatological percentile thresholds over a base period.
@@ -255,7 +254,6 @@ def calculate_base_period_percentiles(
     pr_percentiles: list of float. All-year wet-day percentile(s) for pr. Default: [90, 95, 98, 99.5]
     tasmin_percentiles: list of float. All-year cold-tail percentile(s) for tasmin. Default: [10, 5, 2, 0.5].
     pr5day_percentiles: list of float. Percentile(s) of all 5-day rolling sums (wet windows). Default: [90, 95, 98, 99.5].
-    wet_day_threshold: float. Minimum pr (mm day-1) to count as a wet day. Default: 1.0.
 
     Returns
     base_dict: dict. Keys include 'tas', 'tasmax', 't{p}p_calday', 'tasmin_{p}p', 'pr_{p}p', 'rx5day_{p}p'. 

@@ -24,6 +24,16 @@ def _fmi_values(ds_dict):
     RH = RH.clip(0.1, 99.9999)
     return 10 - 0.25 * (T - RH)
 
+def _load_fire_mask(fire_mask_file):
+    """load infrequent burning mask — True where burning is infrequent (mask out)"""
+    if fire_mask_file is not None:
+        return xr.open_dataset(fire_mask_file).mask_infreq_burning
+    return None
+
+def _apply_fire_mask(da, mask):
+    if mask is None:
+        return da
+    return da.where(~mask)
 
 def fi_values(ds_dict, fire_mask_file=None):
     """
@@ -31,22 +41,13 @@ def fi_values(ds_dict, fire_mask_file=None):
     https://doi.org/10.1016/j.envsoft.2008.10.012
     """
 
-    if fire_mask_file is not None:
-        fwi_mask = xr.open_dataset(fire_mask_file).mask_infreq_burning
-    else:
+    fwi_mask = _load_fire_mask(fire_mask_file)
+    if fwi_mask is None:
         logger.warning("no FWI mask file provided — proceeding without infrequent burning mask")
-        fwi_mask = False  # no masking
 
     U = check_and_convert_units(da=ds_dict["sfcWind"], input_var="sfcWind", conv_type="km h-1")
     FMI = _fmi_values(ds_dict)
-    return ((U.where(U > 1, 1)) / FMI).where(~fwi_mask)
-
-
-def _load_fire_mask(fire_mask_file):
-    """load infrequent burning mask — True where burning is infrequent (mask out)"""
-    if fire_mask_file is not None:
-        return xr.open_dataset(fire_mask_file).mask_infreq_burning
-    return None
+    return _apply_fire_mask((U.where(U > 1, 1)) / FMI, fwi_mask)
 
 
 def FI(ds_dict, severity_thresholds=None, fire_mask_file="default"):
@@ -75,11 +76,9 @@ def hdw_values(ds_dict, fire_mask_file=None):
     Hot-Dry-Windy index values (Srock et al. 2018)
     https://research.fs.usda.gov/treesearch/59937
     """
-    if fire_mask_file is not None:
-        fwi_mask = xr.open_dataset(fire_mask_file).mask_infreq_burning
-    else:
+    fwi_mask = _load_fire_mask(fire_mask_file)
+    if fwi_mask is None:
         logger.warning("no FWI mask file provided — proceeding without infrequent burning mask")
-        fwi_mask = False  # no masking
 
     T = check_and_convert_units(da=ds_dict["tas"], input_var="tas", conv_type="C")
     RH = check_and_convert_units(da=ds_dict["hurs"], input_var="hurs", conv_type="fraction")
@@ -88,7 +87,7 @@ def hdw_values(ds_dict, fire_mask_file=None):
 
     es = tetens_sat_vapor_pressure(T)
     VPD = (1 - RH) * es
-    return (U * VPD).where(~fwi_mask)
+    return _apply_fire_mask(U * VPD, fwi_mask)
 
 
 def HDW(ds_dict, severity_thresholds=None, fire_mask_file="default"):
@@ -247,11 +246,9 @@ def fwi_values(ds_dict, use_hursmin=True, init_values=None, fwi_mask_file=None, 
     """
     logger.info("calculating FWI...")
 
-    if fwi_mask_file is not None:
-        fwi_mask = xr.open_dataset(fwi_mask_file).mask_infreq_burning
-    else:
+    fwi_mask = _load_fire_mask(fwi_mask_file)
+    if fwi_mask is None:
         logger.warning("no FWI mask file provided — proceeding without infrequent burning mask")
-        fwi_mask = False
 
     sample = list(ds_dict.values())[0]
     years = np.unique(sample.time.dt.year.values)
@@ -262,16 +259,31 @@ def fwi_values(ds_dict, use_hursmin=True, init_values=None, fwi_mask_file=None, 
         logger.info(f"processing year {year}...")
         year_dict = {k: v.sel(time=str(year)).load() for k, v in ds_dict.items() if hasattr(v, 'sel')}
 
-        TX = check_and_convert_units(da=year_dict["tasmax"], input_var="tasmax", conv_type="C").where(~fwi_mask)
-        precip = check_and_convert_units(da=year_dict["pr"], input_var="pr", conv_type="mm day-1").where(~fwi_mask)
-        wind = check_and_convert_units(da=year_dict["sfcWind"], input_var="sfcWind", conv_type="km h-1").where(~fwi_mask)
+        TX = _apply_fire_mask(
+            check_and_convert_units(da=year_dict["tasmax"], input_var="tasmax", conv_type="C"),
+            fwi_mask,
+        )
+        precip = _apply_fire_mask(
+            check_and_convert_units(da=year_dict["pr"], input_var="pr", conv_type="mm day-1"),
+            fwi_mask,
+        )
+        wind = _apply_fire_mask(
+            check_and_convert_units(da=year_dict["sfcWind"], input_var="sfcWind", conv_type="km h-1"),
+            fwi_mask,
+        )
 
         if use_hursmin and 'hursmin' in year_dict:
             logger.info("using hursmin")
-            rh = check_and_convert_units(da=year_dict['hursmin'], input_var="hursmin", conv_type="%").where(~fwi_mask)
+            rh = _apply_fire_mask(
+                check_and_convert_units(da=year_dict['hursmin'], input_var="hursmin", conv_type="%"),
+                fwi_mask,
+            )
         else:
             logger.info("using hurs")
-            rh = check_and_convert_units(da=year_dict['hurs'], input_var="hurs", conv_type="%").where(~fwi_mask)
+            rh = _apply_fire_mask(
+                check_and_convert_units(da=year_dict['hurs'], input_var="hurs", conv_type="%"),
+                fwi_mask,
+            )
         rh = rh.clip(0, 100)
 
         lat = TX.lat
