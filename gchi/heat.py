@@ -8,8 +8,11 @@ import pandas as pd
 from . import newt
 
 from ._core import (
-    _check_and_convert_units, _annual_exceedance_frac, _assign_severity_level,
-    _get_tsteps, _ann_frac, _tetens_sat_vapor_pressure, _nan_mask, _add_metric_metadata,
+    check_and_convert_units, annual_exceedance_frac, assign_severity_level,
+    get_tsteps, ann_frac, tetens_sat_vapor_pressure, nan_mask, add_metric_metadata,
+    CELSIUS_KELVIN_OFFSET,
+    FAHRENHEIT_FREEZING_POINT,
+    CELSIUS_FAHRENHEIT_RATIO,
 )
 from .thresholds import severity_thresholds as _default_thresholds
 from ._log import logger
@@ -24,8 +27,8 @@ def _wbt_values(ds_dict):
 
     Returns Twp in °C
     """
-    p = _check_and_convert_units(da=ds_dict["ps"], input_var="ps", conv_type="Pa")
-    TX = _check_and_convert_units(da=ds_dict["tasmax"], input_var="tasmax", conv_type="K")
+    p = check_and_convert_units(da=ds_dict["ps"], input_var="ps", conv_type="Pa")
+    TX = check_and_convert_units(da=ds_dict["tasmax"], input_var="tasmax", conv_type="K")
 
     # only use huss if it's actually the same time resolution as tasmax -- huss
     # is sometimes loaded at monthly resolution (e.g. for O3/PM2.5) even when
@@ -33,7 +36,7 @@ def _wbt_values(ds_dict):
     # broadcast below. fall back to deriving q from hurs in that case.
     use_huss = "huss" in ds_dict
     if use_huss:
-        q = _check_and_convert_units(da=ds_dict['huss'], input_var="huss", conv_type="fraction")
+        q = check_and_convert_units(da=ds_dict['huss'], input_var="huss", conv_type="fraction")
         if q.sizes.get("time") != TX.sizes.get("time"):
             logger.warning(f"WBT: huss time resolution ({q.sizes.get('time')} steps) doesn't match "
                   f"tasmax ({TX.sizes.get('time')} steps) -- falling back to hurs instead.")
@@ -41,7 +44,7 @@ def _wbt_values(ds_dict):
 
     if not use_huss:
         # derive q from RH using newt's saturation_specific_humidity
-        RH = _check_and_convert_units(da=ds_dict['hurs'], input_var="hurs", conv_type="fraction")
+        RH = check_and_convert_units(da=ds_dict['hurs'], input_var="hurs", conv_type="fraction")
         RH = RH.clip(0.001, 0.999999)
         qs = newt.saturation_specific_humidity(p.values, TX.values)
         q = RH * qs
@@ -49,7 +52,7 @@ def _wbt_values(ds_dict):
     q_vals = q.values if hasattr(q, 'values') else q
     Twp_vals = newt.pseudo_wet_bulb_temperature(p.values, TX.values, q_vals)
     Twp = TX.copy(data=Twp_vals)  # wrap back into DataArray (K)
-    return Twp - 273.15  # K to °C
+    return Twp - CELSIUS_KELVIN_OFFSET  # K to °C
 
 
 def _scale_windspeed(va, h):
@@ -130,8 +133,8 @@ def _calculate_bgt(ds_dict, mrt):
     Globe temperature (K)
     https://thermofeel.readthedocs.io/en/latest
     """
-    t2_k = _check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="K")
-    va = _check_and_convert_units(da=ds_dict['sfcWind'], input_var="sfcWind", conv_type="m s-1")
+    t2_k = check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="K")
+    va = check_and_convert_units(da=ds_dict['sfcWind'], input_var="sfcWind", conv_type="m s-1")
     v = _scale_windspeed(va, 1.1)
 
     d = (1.1e8 * v ** 0.6) / (0.95 * 0.15 ** 0.4)
@@ -157,7 +160,7 @@ def _sat_vapor_pressure_its90(ta_celsius):
     Saturation vapor pressure (hPa) 
     Used in UTCI & translated from Bröde Fortran 2009 https://doi.org/10.1007/s00484-011-0454-1
     """
-    tk = ta_celsius + 273.15
+    tk = ta_celsius + CELSIUS_KELVIN_OFFSET
     g = np.array([-2.8365744e3, -6.028076559e3, 1.954263612e1, -2.737830188e-2,
                   1.6261698e-5, 7.0229056e-10, -1.8680009e-13, 2.7150305])
     es = g[7] * np.log(tk)
@@ -385,7 +388,7 @@ def _utci_polynomial(Ta, va, D_Tmrt, Pa):
         1.48348065e-03 * Pa**6)
 
 
-def _utci_values(ds_dict, hum_var='both', hotorcold='hot'):
+def utci_values(ds_dict, hum_var='both', hotorcold='hot'):
     """
     Calculate UTCI index values (°C)
 
@@ -394,13 +397,13 @@ def _utci_values(ds_dict, hum_var='both', hotorcold='hot'):
     """
     tas_var = "tasmax" if hotorcold.lower() == "hot" else "tasmin"
 
-    TXN = _check_and_convert_units(da=ds_dict[tas_var], input_var=tas_var, conv_type="C")
-    TA = _check_and_convert_units(da=ds_dict['tas'], input_var="tas", conv_type="C")
-    RH = _check_and_convert_units(da=ds_dict['hurs'], input_var="hurs", conv_type="fraction")
+    TXN = check_and_convert_units(da=ds_dict[tas_var], input_var=tas_var, conv_type="C")
+    TA = check_and_convert_units(da=ds_dict['tas'], input_var="tas", conv_type="C")
+    RH = check_and_convert_units(da=ds_dict['hurs'], input_var="hurs", conv_type="fraction")
     RH = RH.clip(0.001, 0.999999)
 
     if 'sfcWind' in ds_dict:
-        va = _check_and_convert_units(da=ds_dict['sfcWind'], input_var="sfcWind", conv_type="m s-1")
+        va = check_and_convert_units(da=ds_dict['sfcWind'], input_var="sfcWind", conv_type="m s-1")
     else:
         va = np.sqrt(ds_dict['uas'] ** 2 + ds_dict['vas'] ** 2)
     va = va.clip(0.5, 17.0)
@@ -411,7 +414,7 @@ def _utci_values(ds_dict, hum_var='both', hotorcold='hot'):
         else:
             es_hpa = _sat_vapor_pressure_its90(TXN) * RH
     else:
-        ps = _check_and_convert_units(da=ds_dict['ps'], input_var="ps", conv_type="Pa")
+        ps = check_and_convert_units(da=ds_dict['ps'], input_var="ps", conv_type="Pa")
         p_hpa = ps * 0.01
         r = ds_dict['huss'] / (1 - ds_dict['huss'])
         es_hpa = r * p_hpa / (0.622 + r)
@@ -420,7 +423,7 @@ def _utci_values(ds_dict, hum_var='both', hotorcold='hot'):
     Pa = es_hpa / 10.0
 
     if _has_mrt_vars(ds_dict):
-        tmrt = _calculate_mrt(ds_dict) - 273.15
+        tmrt = _calculate_mrt(ds_dict) - CELSIUS_KELVIN_OFFSET
         D_Tmrt = (tmrt - TA).clip(-30, 70)
         UTCI = _utci_polynomial(TA, va, D_Tmrt, Pa)
         valid = (TA >= -50) & (TA <= 50)
@@ -437,11 +440,11 @@ def at_values(ds_dict):
     Apparent temperature (°C) 
     Combines air temp, vapor pressure. From Zhao et al. 2015.
     """
-    TX = _check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="C")
-    RH = _check_and_convert_units(da=ds_dict['hurs'], input_var="hurs", conv_type="fraction")
+    TX = check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="C")
+    RH = check_and_convert_units(da=ds_dict['hurs'], input_var="hurs", conv_type="fraction")
     RH = RH.clip(0.001, 0.999999)
 
-    es = _tetens_sat_vapor_pressure(TX)
+    es = tetens_sat_vapor_pressure(TX)
     VP = es * RH
     return (0.92 * TX) + (0.22 * VP) - 1.3
 
@@ -454,9 +457,9 @@ def AT(ds_dict, severity_thresholds=None):
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["AT"]
     AT_val = at_values(ds_dict)
-    AT_levels = _annual_exceedance_frac(AT_val, severity_thresholds, var_name="AT")
-    result = _assign_severity_level(AT_levels)
-    return _add_metric_metadata(result, "AT", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
+    AT_levels = annual_exceedance_frac(AT_val, severity_thresholds, var_name="AT")
+    result = assign_severity_level(AT_levels)
+    return add_metric_metadata(result, "AT", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
 
 
 def hi_values(ds_dict):
@@ -464,8 +467,8 @@ def hi_values(ds_dict):
     NOAA heat index (°C)
     https://www.wpc.ncep.noaa.gov/html/heatindex.shtml
     """
-    TX = _check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="F")
-    RH = _check_and_convert_units(da=ds_dict['hurs'], input_var="hurs", conv_type="%")
+    TX = check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="F")
+    RH = check_and_convert_units(da=ds_dict['hurs'], input_var="hurs", conv_type="%")
     RH = RH.clip(0.1, 99.9999)
 
     c0 = -42.379
@@ -497,7 +500,7 @@ def hi_values(ds_dict):
          xr.where(mask_C, HI1,
          xr.where(mask_D, HI_D_val, TX))))
 
-    return (HI - 32) * (5/9)  # F to C
+    return (HI - FAHRENHEIT_FREEZING_POINT) / CELSIUS_FAHRENHEIT_RATIO  # F to C
 
 
 def HI(ds_dict, severity_thresholds=None):
@@ -505,9 +508,9 @@ def HI(ds_dict, severity_thresholds=None):
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["HI"]
     HI_val = hi_values(ds_dict)
-    HI_levels = _annual_exceedance_frac(HI_val, severity_thresholds, var_name="HI")
-    result = _assign_severity_level(HI_levels)
-    return _add_metric_metadata(result, "HI", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
+    HI_levels = annual_exceedance_frac(HI_val, severity_thresholds, var_name="HI")
+    result = assign_severity_level(HI_levels)
+    return add_metric_metadata(result, "HI", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
 
 
 def hu_values(ds_dict):
@@ -515,11 +518,11 @@ def hu_values(ds_dict):
     Humidex (°C)
     https://publications.gc.ca/site/eng/9.865813/publication.html
     """
-    TX = _check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="C")
-    RH = _check_and_convert_units(da=ds_dict['hurs'], input_var="hurs", conv_type="fraction")
+    TX = check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="C")
+    RH = check_and_convert_units(da=ds_dict['hurs'], input_var="hurs", conv_type="fraction")
     RH = RH.clip(0.001, 0.999999)
 
-    es = _tetens_sat_vapor_pressure(TX)
+    es = tetens_sat_vapor_pressure(TX)
     e = RH * es
     h = (5/9) * (e*10 - 10) # convert kPa to hPa before applying formula
     return TX + h
@@ -530,9 +533,9 @@ def Hu(ds_dict, severity_thresholds=None):
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["Hu"]
     Hu_val = hu_values(ds_dict)
-    Hu_levels = _annual_exceedance_frac(Hu_val, severity_thresholds, var_name="Hu")
-    result = _assign_severity_level(Hu_levels)
-    return _add_metric_metadata(result, "Hu", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
+    Hu_levels = annual_exceedance_frac(Hu_val, severity_thresholds, var_name="Hu")
+    result = assign_severity_level(Hu_levels)
+    return add_metric_metadata(result, "Hu", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
 
 
 def WBT(ds_dict, severity_thresholds=None, Twb=None):
@@ -543,9 +546,9 @@ def WBT(ds_dict, severity_thresholds=None, Twb=None):
         severity_thresholds = _default_thresholds["WBT"]
     if Twb is None: # if you do not want to re-calculate WBT for WBGT, you should calculate WBT from wbt_values beforehand, then pass as arg 
         Twb = _wbt_values(ds_dict)
-    WBT_levels = _annual_exceedance_frac(Twb, severity_thresholds, var_name="WBT")
-    result = _assign_severity_level(WBT_levels)
-    return _add_metric_metadata(result, "WBT", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes="WBT via NEWT pseudo wet-bulb temperature (Rogers & Warren 2024)")
+    WBT_levels = annual_exceedance_frac(Twb, severity_thresholds, var_name="WBT")
+    result = assign_severity_level(WBT_levels)
+    return add_metric_metadata(result, "WBT", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes="WBT via NEWT pseudo wet-bulb temperature (Rogers & Warren 2024)")
 
 
 def wbt_values(ds_dict):
@@ -561,12 +564,12 @@ def wbgt_values(ds_dict, Twb=None):
     """
     if Twb is None:
         Twb = _wbt_values(ds_dict)
-    TX = _check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="C")
+    TX = check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="C")
 
     if _has_mrt_vars(ds_dict):
-        TA = _check_and_convert_units(da=ds_dict['tas'], input_var="tas", conv_type="C")
+        TA = check_and_convert_units(da=ds_dict['tas'], input_var="tas", conv_type="C")
         tmrt = _calculate_mrt(ds_dict)
-        bgt = _calculate_bgt(ds_dict=ds_dict, mrt=tmrt) - 273.15
+        bgt = _calculate_bgt(ds_dict=ds_dict, mrt=tmrt) - CELSIUS_KELVIN_OFFSET
         return 0.7 * Twb + 0.2 * bgt + 0.1 * TA
     else:
         # assumes MRT == air temp (reference condition)
@@ -578,14 +581,14 @@ def WBGT(ds_dict, severity_thresholds=None, Twb=None):
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["WBGT"]
     WBGT_val = wbgt_values(ds_dict, Twb=Twb)
-    WBGT_levels = _annual_exceedance_frac(WBGT_val, severity_thresholds, var_name="WBGT")
-    result = _assign_severity_level(WBGT_levels)
-    return _add_metric_metadata(result, "WBGT", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes="if MRT vars not in ds_dict, falls back to Schwingshackl 2021 approximation using tasmax as dry bulb")
+    WBGT_levels = annual_exceedance_frac(WBGT_val, severity_thresholds, var_name="WBGT")
+    result = assign_severity_level(WBGT_levels)
+    return add_metric_metadata(result, "WBGT", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes="if MRT vars not in ds_dict, falls back to Schwingshackl 2021 approximation using tasmax as dry bulb")
 
 
 def utci_hot_values(ds_dict, hum_var='both'):
     """Raw UTCIhot values (°C)"""
-    return _utci_values(ds_dict, hum_var=hum_var, hotorcold='hot')
+    return utci_values(ds_dict, hum_var=hum_var, hotorcold='hot')
 
 
 def UTCIhot(ds_dict, hum_var='both', severity_thresholds=None):
@@ -595,10 +598,10 @@ def UTCIhot(ds_dict, hum_var='both', severity_thresholds=None):
     """
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["UTCIhot"]
-    UTCI = _utci_values(ds_dict, hum_var=hum_var, hotorcold='hot')
-    UTCI_levels = _annual_exceedance_frac(UTCI, severity_thresholds=severity_thresholds, var_name="UTCIhot")
-    result = _assign_severity_level(UTCI_levels)
-    return _add_metric_metadata(result, "UTCIhot", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
+    UTCI = utci_values(ds_dict, hum_var=hum_var, hotorcold='hot')
+    UTCI_levels = annual_exceedance_frac(UTCI, severity_thresholds=severity_thresholds, var_name="UTCIhot")
+    result = assign_severity_level(UTCI_levels)
+    return add_metric_metadata(result, "UTCIhot", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
 
 
 def HWF(ds_dict, base_dict, percentile_base=90,
@@ -621,10 +624,10 @@ def HWF(ds_dict, base_dict, percentile_base=90,
         severity_thresholds = _default_thresholds["HWF"]
 
     varname = f"t{str(percentile_base)}p_calday"
-    TXp_calday = _check_and_convert_units(da=base_dict[varname], input_var=varname, conv_type="C").chunk({"lat": -1, "lon": -1})
+    TXp_calday = check_and_convert_units(da=base_dict[varname], input_var=varname, conv_type="C").chunk({"lat": -1, "lon": -1})
 
-    T = _check_and_convert_units(da=ds_dict['tas'], input_var="tas", conv_type="C")
-    steps_per_year = _get_tsteps(T)
+    T = check_and_convert_units(da=ds_dict['tas'], input_var="tas", conv_type="C")
+    steps_per_year = get_tsteps(T)
 
     if detrend:
         def _detrend(arr):
@@ -643,7 +646,7 @@ def HWF(ds_dict, base_dict, percentile_base=90,
             output_dtypes=[T.dtype],
         )
 
-    T_base_avg = _check_and_convert_units(da=base_dict["tas"].mean("time"), input_var="tas", conv_type="C").chunk({"lat": -1, "lon": -1})
+    T_base_avg = check_and_convert_units(da=base_dict["tas"].mean("time"), input_var="tas", conv_type="C").chunk({"lat": -1, "lon": -1})
     T_warm = T.where(T > T_base_avg).chunk({"time": -1})
 
     T_anom = T_warm.groupby("time.dayofyear") - TXp_calday
@@ -657,15 +660,15 @@ def HWF(ds_dict, base_dict, percentile_base=90,
         mask_expanded |= window_all_hot.shift(time=shift, fill_value=False)
 
     hwf_counts = T.where(mask_expanded).resample(time="1YE").count()
-    hwf_counts = hwf_counts.where(~_nan_mask(T))
-    HWF_val = _ann_frac(hwf_counts, steps_per_year).rename("HWF")
-    result = _assign_severity_level(HWF_val, frac_thresholds=severity_thresholds)
-    return _add_metric_metadata(result, "HWF", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"calendar-day {percentile_base}th percentile threshold. detrend={detrend}. hwd_threshold={hwd_threshold} consecutive days")
+    hwf_counts = hwf_counts.where(~nan_mask(T))
+    HWF_val = ann_frac(hwf_counts, steps_per_year).rename("HWF")
+    result = assign_severity_level(HWF_val, frac_thresholds=severity_thresholds)
+    return add_metric_metadata(result, "HWF", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"calendar-day {percentile_base}th percentile threshold. detrend={detrend}. hwd_threshold={hwd_threshold} consecutive days")
 
 
 def txc_values(ds_dict):
     """Raw daily max temperature values for TXC"""
-    return _check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="C")
+    return check_and_convert_units(da=ds_dict['tasmax'], input_var="tasmax", conv_type="C")
 
 
 def TXC(ds_dict, severity_thresholds=None):
@@ -675,14 +678,14 @@ def TXC(ds_dict, severity_thresholds=None):
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["TXC"]
     TX = txc_values(ds_dict)
-    TXC_levels = _annual_exceedance_frac(TX, severity_thresholds, var_name="TXC")
-    result = _assign_severity_level(TXC_levels)
-    return _add_metric_metadata(result, "TXC", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
+    TXC_levels = annual_exceedance_frac(TX, severity_thresholds, var_name="TXC")
+    result = assign_severity_level(TXC_levels)
+    return add_metric_metadata(result, "TXC", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year")
 
 
 def tr_values(ds_dict):
     """Raw daily min temperature values for TR"""
-    return _check_and_convert_units(da=ds_dict['tasmin'], input_var="tasmin", conv_type="C")
+    return check_and_convert_units(da=ds_dict['tasmin'], input_var="tasmin", conv_type="C")
 
 
 def TR(ds_dict, TR_thresh=20, severity_thresholds=None):
@@ -692,9 +695,9 @@ def TR(ds_dict, TR_thresh=20, severity_thresholds=None):
     if severity_thresholds is None:
         severity_thresholds = _default_thresholds["TR"]
     TN = tr_values(ds_dict)
-    steps_per_year = _get_tsteps(TN)
+    steps_per_year = get_tsteps(TN)
     TR_val = TN.where(TN > TR_thresh).resample(time="1YE").count()
-    TR_val = TR_val.where(~_nan_mask(TN))
-    TR_val = _ann_frac(TR_val, steps_per_year).rename("TR")
-    result = _assign_severity_level(TR_val, frac_thresholds=severity_thresholds)
-    return _add_metric_metadata(result, "TR", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"tropical nights: tasmin > {TR_thresh} degC")
+    TR_val = TR_val.where(~nan_mask(TN))
+    TR_val = ann_frac(TR_val, steps_per_year).rename("TR")
+    result = assign_severity_level(TR_val, frac_thresholds=severity_thresholds)
+    return add_metric_metadata(result, "TR", ds_dict, severity_thresholds=severity_thresholds, units="fraction of year", notes=f"tropical nights: tasmin > {TR_thresh} degC")
